@@ -114,17 +114,122 @@ class Opposition(models.Model):
     def __str__(self):
         return self.name
 
+    def get_active_convocatoria(self):
+        return (
+            self.convocatorias.filter(status=Convocatoria.Status.PUBLISHED)
+            .order_by("-published_at", "-id")
+            .first()
+        )
 
-class Topic(models.Model):
+    @property
+    def active_convocatoria(self):
+        return self.get_active_convocatoria()
+
+    @property
+    def topics(self):
+        return Topic.objects.filter(
+            bloque__convocatoria__opposition=self
+        )
+
+
+class Convocatoria(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Borrador"
+        PUBLISHED = "published", "Publicada"
+        ARCHIVED = "archived", "Archivada"
+
     opposition = models.ForeignKey(
         Opposition,
         on_delete=models.CASCADE,
+        related_name="convocatorias",
+        help_text="Oposición a la que pertenece esta convocatoria.",
+    )
+    title = models.CharField(
+        max_length=160,
+        help_text="Título visible de la convocatoria.",
+    )
+    published_at = models.DateField(
+        help_text="Fecha de publicación de la convocatoria en el BON.",
+    )
+    bon_reference = models.CharField(
+        max_length=160,
+        blank=True,
+        help_text="Referencia oficial de la disposición concreta.",
+    )
+    bon_url = models.URLField(
+        blank=True,
+        help_text="Enlace oficial a la disposición.",
+    )
+    source_pdf = models.FileField(
+        upload_to="convocatorias/pdfs/",
+        blank=True,
+        help_text="PDF original de la convocatoria.",
+    )
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.DRAFT,
+        help_text="Estado de publicación de la convocatoria.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-published_at", "-id"]
+        verbose_name = "convocatoria"
+        verbose_name_plural = "Convocatorias"
+
+    def __str__(self):
+        return f"{self.opposition.name} · {self.title}"
+
+    @property
+    def year(self):
+        return self.published_at.year
+
+
+class Bloque(models.Model):
+    convocatoria = models.ForeignKey(
+        Convocatoria,
+        on_delete=models.CASCADE,
+        related_name="bloques",
+        help_text="Convocatoria a la que pertenece este bloque.",
+    )
+    title = models.CharField(
+        max_length=160,
+        help_text="Nombre de la sección del temario.",
+    )
+    position = models.PositiveIntegerField(
+        help_text="Orden del bloque dentro de la convocatoria.",
+    )
+
+    class Meta:
+        ordering = ["position", "id"]
+        verbose_name = "bloque"
+        verbose_name_plural = "Bloques"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(position__gte=1),
+                name="bloque_position_gte_1",
+            ),
+            models.UniqueConstraint(
+                fields=["convocatoria", "position"],
+                name="unique_bloque_position_per_convocatoria",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.convocatoria.title} · {self.title}"
+
+
+class Topic(models.Model):
+    bloque = models.ForeignKey(
+        Bloque,
+        on_delete=models.CASCADE,
         related_name="topics",
-        help_text="Oposición a la que pertenece este tema.",
+        help_text="Bloque al que pertenece este tema.",
     )
     slug = models.SlugField(
         max_length=120,
-        help_text="Identificador del tema dentro de la oposición; se usa en su URL.",
+        help_text="Identificador del tema dentro del bloque; se usa en su URL.",
     )
     name = models.CharField(
         max_length=160,
@@ -139,19 +244,56 @@ class Topic(models.Model):
         blank=True,
         help_text="Lista de conceptos clave del tema, por ejemplo [\"traslado\", \"movilización\"].",
     )
+    position = models.PositiveIntegerField(
+        default=1,
+        help_text="Orden del tema dentro de su bloque.",
+    )
 
     class Meta:
-        ordering = ["name"]
+        ordering = ["position", "name"]
         verbose_name = "tema"
         verbose_name_plural = "Temas"
         constraints = [
             models.UniqueConstraint(
-                fields=["opposition", "slug"], name="unique_topic_per_opposition"
-            )
+                fields=["bloque", "slug"], name="unique_topic_per_bloque"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(position__gte=1),
+                name="topic_position_gte_1",
+            ),
+            models.UniqueConstraint(
+                fields=["bloque", "position"],
+                name="unique_topic_position_per_bloque",
+            ),
         ]
+
+    def __init__(self, *args, **kwargs):
+        opposition = kwargs.pop("opposition", None)
+        if opposition is not None and "bloque" not in kwargs:
+            convocatoria = opposition.get_active_convocatoria()
+            if convocatoria is None:
+                convocatoria = Convocatoria.objects.create(
+                    opposition=opposition,
+                    title="Convocatoria histórica",
+                    published_at=timezone.localdate(),
+                    status=Convocatoria.Status.PUBLISHED,
+                )
+            bloque = convocatoria.bloques.order_by("position", "id").first()
+            if bloque is None:
+                bloque = Bloque.objects.create(
+                    convocatoria=convocatoria,
+                    title="Temario histórico",
+                    position=1,
+                )
+            kwargs["bloque"] = bloque
+        super().__init__(*args, **kwargs)
 
     def __str__(self):
         return self.name
+
+    @property
+    def opposition(self):
+        return self.bloque.convocatoria.opposition
 
 
 class Question(models.Model):

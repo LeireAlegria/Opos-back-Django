@@ -1,8 +1,11 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 SECRET_KEY = os.environ.get(
     "DJANGO_SECRET_KEY", "local-only-insecure-key-change-before-deployment"
@@ -23,6 +26,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "corsheaders",
     "catalog",
+    "billing",
 ]
 
 MIDDLEWARE = [
@@ -67,13 +71,12 @@ if DATABASE_ENGINE == "sqlite":
     }
 elif DATABASE_ENGINE == "postgresql":
     print("Using PostgreSQL database")
-    print("DATABASE_PASSWORD:", os.environ.get("DATABASE_PASSWORD"))
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
             "NAME": os.environ.get("DATABASE_NAME", "oposnavarra"),
             "USER": os.environ.get("DATABASE_USER", "postgres"),
-            "PASSWORD": os.environ.get("DATABASE_PASSWORD", "HolaMundo"),
+            "PASSWORD": os.environ.get("DATABASE_PASSWORD", "XXXX"),
             "HOST": os.environ.get("DATABASE_HOST", "127.0.0.1"),
             "PORT": os.environ.get("DATABASE_PORT", "5432"),
             "CONN_MAX_AGE": 60,
@@ -128,3 +131,8 @@ EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").lower() == "true"
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "OposNavarra <support@trustedinstitute.com>")
 
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173").rstrip("/")
+
+STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+STRIPE_PRICE_ID = os.environ.get("STRIPE_PRICE_ID", "")
+STRIPE_FIRST_MONTH_COUPON_ID = os.environ.get("STRIPE_FIRST_MONTH_COUPON_ID", "")

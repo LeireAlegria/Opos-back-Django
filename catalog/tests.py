@@ -1,6 +1,7 @@
 import json
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
@@ -17,6 +18,10 @@ from .models import (
 
 
 class MagicLinkAuthTests(TestCase):
+    @override_settings(
+        DEBUG=True,
+        EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
+    )
     def test_register_request_creates_user_and_one_time_link(self):
         response = self.client.post(
             reverse("magic-link-request"),
@@ -36,6 +41,54 @@ class MagicLinkAuthTests(TestCase):
         self.assertEqual(user.first_name, "Ana")
         self.assertEqual(user.last_name, "López Ruiz")
         self.assertEqual(MagicLink.objects.filter(user=user).count(), 1)
+        self.assertIn("no se ha enviado un correo", response.json()["message"])
+        self.assertIn("consola del servidor", response.json()["message"])
+        self.assertIn(
+            "/api/auth/magic/verify/",
+            response.json()["developmentVerificationUrl"],
+        )
+        verification_response = self.client.get(
+            response.json()["developmentVerificationUrl"]
+        )
+        self.assertEqual(verification_response.status_code, 302)
+        self.assertTrue(
+            self.client.get(reverse("auth-session")).json()["authenticated"]
+        )
+
+    @override_settings(
+        DEBUG=False,
+        EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend",
+    )
+    def test_magic_link_request_does_not_expose_development_url_outside_debug(self):
+        response = self.client.post(
+            reverse("magic-link-request"),
+            data=json.dumps({
+                "purpose": "register",
+                "email": "opositora@example.com",
+                "firstName": "Ana",
+            }),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("developmentVerificationUrl", response.json())
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_magic_link_request_sends_email_when_email_backend_is_configured(self):
+        response = self.client.post(
+            reverse("magic-link-request"),
+            data=json.dumps({
+                "purpose": "register",
+                "email": "opositora@example.com",
+                "firstName": "Ana",
+            }),
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["opositora@example.com"])
+        self.assertIn("Hemos enviado un enlace mágico", response.json()["message"])
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_verify_logs_user_in_and_rejects_second_use(self):
