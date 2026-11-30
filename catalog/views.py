@@ -17,7 +17,15 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import MagicLink, Opposition, Question, QuestionReport, Topic, UserSettings
+from .models import (
+    MagicLink,
+    Opposition,
+    Convocatoria,
+    Question,
+    QuestionReport,
+    Topic,
+    UserSettings,
+)
 from .serializers import serialize_opposition_detail, serialize_opposition_summary
 
 
@@ -171,11 +179,24 @@ def request_magic_link(request):
     mail.attach_alternative(html_message, "text/html")
     mail.send(fail_silently=False)
 
-    return JsonResponse({
-        "message": (
+    if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
+        message = (
+            "En desarrollo no se ha enviado un correo. "
+            "El enlace mágico está en la consola del servidor."
+        )
+    else:
+        message = (
             "Revisa tu correo. Hemos enviado un enlace mágico válido durante 15 minutos."
         )
-    })
+    response_payload = {"message": message}
+    request_host = request.get_host().split(":", 1)[0].lower()
+    if (
+        settings.DEBUG
+        and settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend"
+        and request_host in {"localhost", "127.0.0.1", "testserver"}
+    ):
+        response_payload["developmentVerificationUrl"] = verify_url
+    return JsonResponse(response_payload)
 
 
 @require_GET
@@ -352,7 +373,7 @@ def opposition_detail(request, slug):
     try:
         opposition = Opposition.objects.filter(is_active=True).select_related(
             "category"
-        ).prefetch_related("topics", "practice_presets").get(slug=slug)
+        ).prefetch_related("convocatorias", "practice_presets").get(slug=slug)
     except Opposition.DoesNotExist:
         return JsonResponse(
             {
@@ -369,11 +390,34 @@ def opposition_detail(request, slug):
 @require_GET
 def topic_questions(request, opposition_slug, topic_slug):
     try:
-        topic = Topic.objects.select_related("opposition").get(
-            opposition__slug=opposition_slug,
-            opposition__is_active=True,
-            slug=topic_slug,
+        opposition = Opposition.objects.filter(
+            slug=opposition_slug,
+            is_active=True,
+        ).get()
+    except Opposition.DoesNotExist:
+        return JsonResponse(
+            {"error": {"code": "not_found", "message": "La oposición solicitada no existe."}},
+            status=404,
         )
+
+    convocatoria = opposition.get_active_convocatoria()
+    if convocatoria is None:
+        return JsonResponse(
+            {"error": {"code": "not_found", "message": "La oposición no tiene una convocatoria activa."}},
+            status=404,
+        )
+
+    try:
+        topic = Topic.objects.select_related(
+            "bloque__convocatoria__opposition"
+        ).filter(
+            bloque__convocatoria__opposition__slug=opposition_slug,
+            bloque__convocatoria__opposition__is_active=True,
+            bloque__convocatoria=convocatoria,
+            slug=topic_slug,
+        ).first()
+        if topic is None:
+            raise Topic.DoesNotExist
     except Topic.DoesNotExist:
         return JsonResponse(
             {
@@ -477,9 +521,12 @@ def report_question(request, opposition_slug, topic_slug, question_slug):
         )
 
     try:
-        question = Question.objects.select_related("topic__opposition").get(
-            topic__opposition__slug=opposition_slug,
-            topic__opposition__is_active=True,
+        question = Question.objects.select_related(
+            "topic__bloque__convocatoria__opposition"
+        ).get(
+            topic__bloque__convocatoria__opposition__slug=opposition_slug,
+            topic__bloque__convocatoria__opposition__is_active=True,
+            topic__bloque__convocatoria__status=Convocatoria.Status.PUBLISHED,
             topic__slug=topic_slug,
             slug=question_slug,
         )

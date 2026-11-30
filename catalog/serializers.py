@@ -15,9 +15,35 @@ def serialize_opposition_summary(opposition):
 
 def serialize_opposition_detail(opposition):
     presets = list(opposition.practice_presets.all())
+    convocatoria = opposition.get_active_convocatoria()
+    if convocatoria is None:
+        bloques = []
+        topics = []
+    else:
+        bloques = list(
+            convocatoria.bloques.prefetch_related("topics").all()
+        )
+        topics = [
+            topic
+            for bloque in bloques
+            for topic in bloque.topics.all()
+        ]
     return {
         **serialize_opposition_summary(opposition),
         "description": opposition.description,
+        "convocatoria": (
+            {
+                "id": convocatoria.id,
+                "title": convocatoria.title,
+                "year": convocatoria.year,
+                "publishedAt": convocatoria.published_at.isoformat(),
+                "bonReference": convocatoria.bon_reference,
+                "bonUrl": convocatoria.bon_url,
+                "status": convocatoria.status,
+            }
+            if convocatoria is not None
+            else None
+        ),
         "topics": [
             {
                 "slug": topic.slug,
@@ -25,8 +51,32 @@ def serialize_opposition_detail(opposition):
                 "questionCount": topic.question_count,
                 "concepts": topic.concepts,
             }
-            for topic in opposition.topics.all()
+            for topic in topics
         ],
+        "blocks": [
+            {
+                "id": bloque.id,
+                "title": bloque.title,
+                "position": bloque.position,
+                "topics": [
+                    {
+                        "slug": topic.slug,
+                        "name": topic.name,
+                        "questionCount": topic.question_count,
+                        "concepts": topic.concepts,
+                        "position": topic.position,
+                    }
+                    for topic in bloque.topics.all()
+                ],
+            }
+            for bloque in bloques
+        ],
+        "noActiveConvocatoria": convocatoria is None,
+        "convocatoriaNotice": (
+            None
+            if convocatoria is not None
+            else "Todavía no hay una convocatoria activa."
+        ),
         "practice": {
             "easy": _serialize_single_preset(presets, "easy"),
             "difficult": _serialize_single_preset(presets, "difficult"),

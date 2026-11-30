@@ -1,8 +1,11 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 SECRET_KEY = os.environ.get(
     "DJANGO_SECRET_KEY", "local-only-insecure-key-change-before-deployment"
@@ -68,13 +71,12 @@ if DATABASE_ENGINE == "sqlite":
     }
 elif DATABASE_ENGINE == "postgresql":
     print("Using PostgreSQL database")
-    print("DATABASE_PASSWORD:", os.environ.get("DATABASE_PASSWORD"))
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
             "NAME": os.environ.get("DATABASE_NAME", "oposnavarra"),
             "USER": os.environ.get("DATABASE_USER", "postgres"),
-            "PASSWORD": os.environ.get("DATABASE_PASSWORD", "HolaMundo"),
+            "PASSWORD": os.environ.get("DATABASE_PASSWORD", "ntfr9462..rtA"),
             "HOST": os.environ.get("DATABASE_HOST", "127.0.0.1"),
             "PORT": os.environ.get("DATABASE_PORT", "5432"),
             "CONN_MAX_AGE": 60,

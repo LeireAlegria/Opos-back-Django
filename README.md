@@ -73,6 +73,35 @@ Las variables `CORS_ALLOWED_ORIGINS` y `CSRF_TRUSTED_ORIGINS` configuran los
 orígenes permitidos para la API; por defecto se permite el servidor de desarrollo
 de Vite en `http://localhost:5173` y `http://127.0.0.1:5173`.
 
+## Envío de enlaces mágicos por correo
+
+En desarrollo (`DJANGO_DEBUG=true`), el backend predeterminado es la consola:
+Django muestra allí el contenido del mensaje, pero no lo envía por email. La API
+lo indica en su respuesta y muestra el enlace temporal en la página de registro
+o inicio de sesión cuando la petición se hace desde `localhost` o `127.0.0.1`.
+Ese enlace solo se devuelve si `DEBUG` está activado y se usa el backend de
+consola; caduca en 15 minutos y solo se puede usar una vez.
+Para producción puedes usar Resend mediante su servidor SMTP. Añade estas
+variables al entorno de despliegue (o al `.env` local) y reinicia Django:
+
+```dotenv
+DJANGO_DEBUG=false
+DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.resend.com
+EMAIL_PORT=587
+EMAIL_HOST_USER=resend
+EMAIL_HOST_PASSWORD=re_TU_API_KEY_DE_RESEND
+EMAIL_USE_TLS=true
+EMAIL_USE_SSL=false
+DEFAULT_FROM_EMAIL=OposNavarra <noreply@tu-dominio-verificado.com>
+```
+
+Sustituye la API key por una clave de Resend con permiso de envío y usa como
+remitente una dirección de un dominio verificado en Resend. El proyecto carga
+las variables de `.env` en desarrollo; en producción es preferible definirlas
+como secretos/variables de entorno del servicio de despliegue. No guardes la API
+key en el repositorio.
+
 Las rutas de autenticación, intentos y pagos quedan fuera de este alcance: su
 contrato depende de decisiones pendientes recogidas en
 [`BACKEND_API_PLAN.md`](../boostrat-front/BACKEND_API_PLAN.md).

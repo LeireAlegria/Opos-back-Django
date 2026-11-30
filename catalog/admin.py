@@ -2,7 +2,9 @@ from django.contrib import admin, messages
 from django.db.models import Count
 
 from .models import (
+    Bloque,
     Category,
+    Convocatoria,
     Opposition,
     PracticePreset,
     Question,
@@ -13,12 +15,30 @@ from .models import (
 
 class TopicInline(admin.TabularInline):
     model = Topic
-    fields = ("name", "slug", "question_count", "concepts")
+    fields = ("name", "slug", "position", "question_count", "concepts")
     prepopulated_fields = {"slug": ("name",)}
     extra = 0
     show_change_link = True
     verbose_name = "tema"
     verbose_name_plural = "Temas"
+
+
+class BloqueInline(admin.TabularInline):
+    model = Bloque
+    fields = ("title", "position")
+    extra = 0
+    show_change_link = True
+    verbose_name = "bloque"
+    verbose_name_plural = "Bloques"
+
+
+class ConvocatoriaInline(admin.TabularInline):
+    model = Convocatoria
+    fields = ("title", "published_at", "bon_reference", "status")
+    extra = 0
+    show_change_link = True
+    verbose_name = "convocatoria"
+    verbose_name_plural = "Convocatorias"
 
 
 class PracticePresetInline(admin.TabularInline):
@@ -78,14 +98,14 @@ class OppositionAdmin(admin.ModelAdmin):
             },
         ),
     )
-    inlines = [TopicInline, PracticePresetInline]
+    inlines = [ConvocatoriaInline, PracticePresetInline]
     actions = ("activate_oppositions", "deactivate_oppositions")
     verbose_name = "oposición"
     verbose_name_plural = "Oposiciones"
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(
-            _topic_count=Count("topics", distinct=True),
+            _topic_count=Count("convocatorias__bloques__topics", distinct=True),
             _practice_count=Count("practice_presets", distinct=True),
         )
 
@@ -137,15 +157,35 @@ class CategoryAdmin(admin.ModelAdmin):
         return category._opposition_count
 
 
+@admin.register(Convocatoria)
+class ConvocatoriaAdmin(admin.ModelAdmin):
+    list_display = ("title", "opposition", "published_at", "status", "bon_reference")
+    list_filter = ("status", "opposition")
+    list_select_related = ("opposition",)
+    search_fields = ("title", "bon_reference", "opposition__name")
+    ordering = ("-published_at", "-id")
+    inlines = [BloqueInline]
+
+
+@admin.register(Bloque)
+class BloqueAdmin(admin.ModelAdmin):
+    list_display = ("title", "convocatoria", "position")
+    list_filter = ("convocatoria__opposition", "convocatoria")
+    list_select_related = ("convocatoria", "convocatoria__opposition")
+    search_fields = ("title", "convocatoria__title")
+    ordering = ("convocatoria", "position")
+    inlines = [TopicInline]
+
+
 @admin.register(Topic)
 class TopicAdmin(admin.ModelAdmin):
-    list_display = ("name", "opposition", "slug", "question_count")
+    list_display = ("name", "bloque", "slug", "position", "question_count")
     list_display_links = ("name",)
-    list_filter = ("opposition",)
-    list_select_related = ("opposition",)
+    list_filter = ("bloque__convocatoria__opposition", "bloque")
+    list_select_related = ("bloque", "bloque__convocatoria", "bloque__convocatoria__opposition")
     list_per_page = 25
-    search_fields = ("name", "slug", "opposition__name", "opposition__slug")
-    ordering = ("opposition__name", "name")
+    search_fields = ("name", "slug", "bloque__title", "bloque__convocatoria__opposition__name")
+    ordering = ("bloque__convocatoria__opposition__name", "bloque__position", "position")
     prepopulated_fields = {"slug": ("name",)}
 
 
@@ -169,18 +209,37 @@ class PracticePresetAdmin(admin.ModelAdmin):
 @admin.register(Question)
 class QuestionAdmin(admin.ModelAdmin):
     list_display = ("statement", "topic", "slug")
-    list_filter = ("topic__opposition",)
-    list_select_related = ("topic", "topic__opposition")
+    list_filter = ("topic__bloque__convocatoria__opposition",)
+    list_select_related = (
+        "topic",
+        "topic__bloque",
+        "topic__bloque__convocatoria",
+        "topic__bloque__convocatoria__opposition",
+    )
     list_per_page = 25
-    search_fields = ("statement", "topic__name", "topic__opposition__name")
-    ordering = ("topic__opposition__name", "topic__name", "id")
+    search_fields = (
+        "statement",
+        "topic__name",
+        "topic__bloque__convocatoria__opposition__name",
+    )
+    ordering = ("topic__bloque__convocatoria__opposition__name", "topic__name", "id")
 
 
 @admin.register(QuestionReport)
 class QuestionReportAdmin(admin.ModelAdmin):
     list_display = ("question", "reason", "status", "created_at")
-    list_filter = ("status", "reason", "question__topic__opposition")
-    list_select_related = ("question", "question__topic", "question__topic__opposition")
+    list_filter = (
+        "status",
+        "reason",
+        "question__topic__bloque__convocatoria__opposition",
+    )
+    list_select_related = (
+        "question",
+        "question__topic",
+        "question__topic__bloque",
+        "question__topic__bloque__convocatoria",
+        "question__topic__bloque__convocatoria__opposition",
+    )
     list_per_page = 25
     search_fields = ("question__statement", "details")
     ordering = ("-created_at",)

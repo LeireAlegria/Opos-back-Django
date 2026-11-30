@@ -1,7 +1,16 @@
 from django.core.management.base import BaseCommand
 
 from catalog.demo_question_bank import DEMO_QUESTIONS
-from catalog.models import Category, Opposition, PracticePreset, Question, Topic
+from catalog.models import (
+    Bloque,
+    Category,
+    Convocatoria,
+    Opposition,
+    PracticePreset,
+    Question,
+    Topic,
+)
+from datetime import date
 
 
 OPPOSITIONS = [
@@ -92,16 +101,34 @@ class Command(BaseCommand):
                 continue
 
             details = DETAILS[slug]
+            convocatoria, _ = Convocatoria.objects.update_or_create(
+                opposition=opposition,
+                title="Convocatoria de demostración",
+                defaults={
+                    "published_at": date(2026, 1, 1),
+                    "status": Convocatoria.Status.PUBLISHED,
+                    "bon_reference": "",
+                    "bon_url": "",
+                },
+            )
+            bloque, _ = Bloque.objects.update_or_create(
+                convocatoria=convocatoria,
+                position=1,
+                defaults={"title": "Temario de demostración"},
+            )
             topic_slugs = []
-            for topic_slug, topic_name, question_count in details["topics"]:
+            for position, (topic_slug, topic_name, question_count) in enumerate(
+                details["topics"], start=1
+            ):
                 topic_slugs.append(topic_slug)
                 topic, _ = Topic.objects.update_or_create(
-                    opposition=opposition,
+                    bloque=bloque,
                     slug=topic_slug,
                     defaults={
                         "name": topic_name,
                         "question_count": question_count,
                         "concepts": [],
+                        "position": position,
                     },
                 )
                 for question_number, question_data in enumerate(
@@ -125,7 +152,7 @@ class Command(BaseCommand):
                             "correct_option": correct_option,
                         },
                     )
-            opposition.topics.exclude(slug__in=topic_slugs).delete()
+            bloque.topics.exclude(slug__in=topic_slugs).delete()
 
             PracticePreset.objects.filter(opposition=opposition).delete()
             for mode in ("easy", "difficult"):
